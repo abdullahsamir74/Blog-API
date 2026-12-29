@@ -159,7 +159,8 @@ class CategoryArticleIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.title").value("Invalid Parameter"));
 
         // Unsupported HTTP method -> 405 ProblemDetail
-        mockMvc.perform(delete("/api/v1/auth/login"))
+        mockMvc.perform(delete("/api/v1/auth/login")
+                        .header("Authorization", "Bearer " + aliceToken))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(jsonPath("$.title").value("Method Not Allowed"));
 

@@ -170,6 +170,10 @@ All settings live in `src/main/resources/application.properties` and can be over
 | `DB_USERNAME` | `spring.datasource.username` | `blog` |
 | `DB_PASSWORD` | `spring.datasource.password` | `blog` |
 | `JWT_SECRET` | `app.security.jwt.secret` | Dev-only Base64 secret *(must override in production with a Base64-encoded 32+ byte secret)* |
+| `BOOTSTRAP_ADMIN_ENABLED` | `app.bootstrap.admin.enabled` | `false` (`true` in default `dev` profile) |
+| `BOOTSTRAP_ADMIN_USERNAME` | `app.bootstrap.admin.username` | empty (`admin` in `dev` profile) |
+| `BOOTSTRAP_ADMIN_EMAIL` | `app.bootstrap.admin.email` | empty (`admin@example.com` in `dev` profile) |
+| `BOOTSTRAP_ADMIN_PASSWORD` | `app.bootstrap.admin.password` | empty (`AdminPass123!` in `dev` profile) |
 | — | `app.security.jwt.issuer` | `blog-api` |
 | — | `app.security.jwt.access-token-ttl` | `15m` |
 | — | `app.security.jwt.refresh-token-ttl` | `7d` |
@@ -210,20 +214,23 @@ The API listens on `http://localhost:8080` by default.
 The test suite includes:
 - `SlugUtilsTest` — unit tests for slug normalization, diacritics, fallbacks, and truncation.
 - `ArticleSpecificationsTest` — unit test for SQL `LIKE` wildcard/backslash escaping.
+- `AdminBootstrapRunnerTest` — unit tests for creating the initial `ADMIN`, idempotency, refusing silent elevation, and input validation.
 - `BlogApplicationTests` — verifies Flyway migrations and all schema tables on `postgres:18`.
 - `AuthIntegrationTest` — registration, duplicate detection, login by email/username, validation `ProblemDetail`, `/users/me` and public profiles, refresh rotation, reuse-detection family revocation, and logout.
 - `CategoryArticleIntegrationTest` — category RBAC, duplicate conflicts, slug collisions and reserved `me`, draft visibility, ownership checks, filtering by category/search (including literal `%` wildcard escaping), `VIA_DTO` pagination metadata, archiving, FK-protected category deletion, malformed UUID `400`, and wrong HTTP method `405`.
 - `CommentIntegrationTest` — anonymous reads, draft comment rejection (`404`/`409`), validation errors, author-only edits (including denying `ADMIN`), and `ADMIN` comment moderation deletes.
 
-### Creating the First `ADMIN` User
+### Bootstrapping the First `ADMIN` User
 
-Public registration (`POST /api/v1/auth/register`) always assigns the `USER` role. To promote an existing user to `ADMIN` locally:
+Public registration (`POST /api/v1/auth/register`) always assigns the `USER` role.
 
-```sql
-UPDATE users SET role = 'ADMIN' WHERE LOWER(username) = 'your_username';
-```
-
-After updating the role, log in again or refresh tokens to receive a JWT with `"role": "ADMIN"`.
+- **Local development (`dev` profile, active by default via `spring.profiles.default=dev`):** `AdminBootstrapRunner` idempotently creates an initial `ADMIN` account on startup using `admin` / `admin@example.com` / `AdminPass123!` (overridable with `BOOTSTRAP_ADMIN_*`).
+- **Production / non-`dev` profiles:** Set `SPRING_PROFILES_ACTIVE=prod` (or `BOOTSTRAP_ADMIN_ENABLED=false`) to disable dev defaults. To bootstrap an admin in production, temporarily pass `BOOTSTRAP_ADMIN_ENABLED=true`, `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_EMAIL`, and `BOOTSTRAP_ADMIN_PASSWORD` (min 8 chars). If the username or email already belongs to a `USER`, startup logs a warning and **does not** silently promote them.
+- **Manual promotion via SQL:**
+  ```sql
+  UPDATE users SET role = 'ADMIN' WHERE LOWER(username) = 'your_username';
+  ```
+  After updating the role, log in again or refresh tokens to receive a JWT with `"role": "ADMIN"`.
 
 ## API Reference
 
@@ -336,53 +343,6 @@ Example validation error (`400 Bad Request`):
 | `409` | `Conflict` | Duplicate username/email/category, reserved username `me`, deleting a category in use, commenting on an unpublished article, or DB integrity conflict |
 | `500` | `Internal Server Error` | Unexpected server error (stack trace logged server-side, safe message returned) |
 
-## Quick `curl` Walkthrough
-
-```bash
-# 1. Register and capture tokens (requires jq)
-AUTH=$(curl -s -X POST http://localhost:8080/api/v1/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"username":"alice","email":"alice@example.com","password":"strong-password-1"}')
-
-TOKEN=$(echo "$AUTH" | jq -r '.accessToken')
-REFRESH=$(echo "$AUTH" | jq -r '.refreshToken')
-
-# 2. Fetch authenticated profile
-curl -s http://localhost:8080/api/v1/users/me \
-  -H "Authorization: Bearer $TOKEN"
-
-# 3. Create and publish an article
-ARTICLE=$(curl -s -X POST http://localhost:8080/api/v1/articles \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"title":"Getting Started with Spring Boot","content":"PostgreSQL 18 and Flyway make schema management predictable."}')
-
-ARTICLE_ID=$(echo "$ARTICLE" | jq -r '.id')
-ARTICLE_SLUG=$(echo "$ARTICLE" | jq -r '.slug')
-
-curl -s -X POST "http://localhost:8080/api/v1/articles/$ARTICLE_ID/publish" \
-  -H "Authorization: Bearer $TOKEN"
-
-# 4. Comment on the published article
-curl -s -X POST "http://localhost:8080/api/v1/articles/$ARTICLE_SLUG/comments" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"content":"First comment!"}'
-
-# 5. Query public articles
-curl -s "http://localhost:8080/api/v1/articles?q=spring&page=0&size=10"
-
-# 6. Rotate refresh token and log out
-NEW_REFRESH=$(curl -s -X POST http://localhost:8080/api/v1/auth/refresh \
-  -H "Content-Type: application/json" \
-  -d "{\"refreshToken\":\"$REFRESH\"}" | jq -r '.refreshToken')
-
-curl -i -X POST http://localhost:8080/api/v1/auth/logout \
-  -H "Content-Type: application/json" \
-  -d "{\"refreshToken\":\"$NEW_REFRESH\"}"
-```
-
 ## Notes
 
-- **Override `JWT_SECRET` outside local development:** The default value in `application.properties` is strictly for local runs.
-- **Bootstrap `ADMIN` via SQL:** There is no public endpoint or startup seed that creates an `ADMIN` account.
+- **Override `JWT_SECRET` and set `SPRING_PROFILES_ACTIVE` outside local development:** The default `JWT_SECRET` and `dev` profile `BOOTSTRAP_ADMIN_*` values are strictly for local runs.
