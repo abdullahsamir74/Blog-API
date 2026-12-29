@@ -3,6 +3,7 @@ package com.example.blog.comment;
 import com.example.blog.comment.dto.CommentResponse;
 import com.example.blog.comment.dto.CreateCommentRequest;
 import com.example.blog.comment.dto.UpdateCommentRequest;
+import com.example.blog.identity.security.SecurityUtils;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -42,7 +43,7 @@ public class CommentController {
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
         UUID currentUserId = jwt != null ? UUID.fromString(jwt.getSubject()) : null;
-        return commentService.listByArticleSlug(slug, currentUserId, isAdmin(authentication), pageable);
+        return commentService.listByArticleSlug(slug, currentUserId, SecurityUtils.isAdmin(authentication), pageable);
     }
 
     @PostMapping("/articles/{slug}/comments")
@@ -53,7 +54,7 @@ public class CommentController {
             Authentication authentication,
             @Valid @RequestBody CreateCommentRequest request
     ) {
-        return commentService.create(slug, UUID.fromString(jwt.getSubject()), isAdmin(authentication), request);
+        return commentService.create(slug, UUID.fromString(jwt.getSubject()), SecurityUtils.isAdmin(authentication), request);
     }
 
     @PutMapping("/comments/{id}")
@@ -72,14 +73,6 @@ public class CommentController {
             @AuthenticationPrincipal Jwt jwt,
             Authentication authentication
     ) {
-        commentService.delete(id, UUID.fromString(jwt.getSubject()), isAdmin(authentication));
-    }
-
-    private boolean isAdmin(Authentication authentication) {
-        if (authentication == null) {
-            return false;
-        }
-        return authentication.getAuthorities().stream()
-                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+        commentService.delete(id, UUID.fromString(jwt.getSubject()), SecurityUtils.isAdmin(authentication));
     }
 }

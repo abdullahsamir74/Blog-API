@@ -1,9 +1,9 @@
 package com.example.blog.comment;
 
+import com.example.blog.AbstractIntegrationTest;
 import com.example.blog.article.Article;
 import com.example.blog.article.ArticleRepository;
 import com.example.blog.comment.dto.CommentResponse;
-import com.example.blog.identity.RefreshTokenRepository;
 import com.example.blog.identity.User;
 import com.example.blog.identity.UserRepository;
 import com.example.blog.identity.UserRole;
@@ -11,17 +11,10 @@ import com.example.blog.identity.security.JwtTokenService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
@@ -34,23 +27,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "spring.docker.compose.enabled=false")
-@AutoConfigureMockMvc
-@Testcontainers(disabledWithoutDocker = true)
-class CommentIntegrationTest {
-
-    @Container
-    static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18")
-            .withDatabaseName("blog_test")
-            .withUsername("test")
-            .withPassword("test");
-
-    @DynamicPropertySource
-    static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", postgres::getJdbcUrl);
-        registry.add("spring.datasource.username", postgres::getUsername);
-        registry.add("spring.datasource.password", postgres::getPassword);
-    }
+class CommentIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
@@ -59,13 +36,7 @@ class CommentIntegrationTest {
     private ObjectMapper objectMapper;
 
     @Autowired
-    private CommentRepository commentRepository;
-
-    @Autowired
     private ArticleRepository articleRepository;
-
-    @Autowired
-    private RefreshTokenRepository refreshTokenRepository;
 
     @Autowired
     private UserRepository userRepository;
@@ -84,10 +55,7 @@ class CommentIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        commentRepository.deleteAll();
-        articleRepository.deleteAll();
-        refreshTokenRepository.deleteAll();
-        userRepository.deleteAll();
+        resetDatabase();
 
         User admin = userRepository.saveAndFlush(new User("admin", "admin@example.com", passwordEncoder.encode("secret123"), UserRole.ADMIN));
         User alice = userRepository.saveAndFlush(new User("alice", "alice@example.com", passwordEncoder.encode("secret123"), UserRole.USER));

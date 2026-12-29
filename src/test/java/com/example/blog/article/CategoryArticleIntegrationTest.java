@@ -1,9 +1,8 @@
 package com.example.blog.article;
 
+import com.example.blog.AbstractIntegrationTest;
 import com.example.blog.article.dto.ArticleResponse;
-import com.example.blog.category.CategoryRepository;
 import com.example.blog.category.dto.CategoryResponse;
-import com.example.blog.identity.RefreshTokenRepository;
 import com.example.blog.identity.User;
 import com.example.blog.identity.UserRepository;
 import com.example.blog.identity.UserRole;
@@ -11,17 +10,10 @@ import com.example.blog.identity.security.JwtTokenService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
@@ -34,38 +26,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "spring.docker.compose.enabled=false")
-@AutoConfigureMockMvc
-@Testcontainers(disabledWithoutDocker = true)
-class CategoryArticleIntegrationTest {
-
-    @Container
-    static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18")
-            .withDatabaseName("blog_test")
-            .withUsername("test")
-            .withPassword("test");
-
-    @DynamicPropertySource
-    static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", postgres::getJdbcUrl);
-        registry.add("spring.datasource.username", postgres::getUsername);
-        registry.add("spring.datasource.password", postgres::getPassword);
-    }
+class CategoryArticleIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
 
     @Autowired
     private ObjectMapper objectMapper;
-
-    @Autowired
-    private ArticleRepository articleRepository;
-
-    @Autowired
-    private CategoryRepository categoryRepository;
-
-    @Autowired
-    private RefreshTokenRepository refreshTokenRepository;
 
     @Autowired
     private UserRepository userRepository;
@@ -82,10 +49,7 @@ class CategoryArticleIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        articleRepository.deleteAll();
-        categoryRepository.deleteAll();
-        refreshTokenRepository.deleteAll();
-        userRepository.deleteAll();
+        resetDatabase();
 
         User admin = userRepository.saveAndFlush(new User("admin", "admin@example.com", passwordEncoder.encode("secret123"), UserRole.ADMIN));
         User alice = userRepository.saveAndFlush(new User("alice", "alice@example.com", passwordEncoder.encode("secret123"), UserRole.USER));
@@ -174,11 +138,30 @@ class CategoryArticleIntegrationTest {
                 .andExpect(jsonPath("$.content[0].slug").value("hello-world"))
                 .andExpect(jsonPath("$.content[0].categories[0].slug").value("spring-boot"));
 
-        // Alice's /me list returns all 3 of her articles
+        // Alice's /me list returns all 3 of her articles using VIA_DTO page metadata
         mockMvc.perform(get("/api/v1/articles/me")
                         .header("Authorization", "Bearer " + aliceToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(3));
+                .andExpect(jsonPath("$.page.totalElements").value(3));
+
+        // Literal SQL wildcard in search does not match unrelated articles
+        mockMvc.perform(get("/api/v1/articles")
+                        .param("q", "%"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty());
+
+        // Malformed UUID path variable -> 400 ProblemDetail
+        mockMvc.perform(put("/api/v1/articles/not-a-uuid")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"T\",\"content\":\"C\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid Parameter"));
+
+        // Unsupported HTTP method -> 405 ProblemDetail
+        mockMvc.perform(delete("/api/v1/auth/login"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.title").value("Method Not Allowed"));
 
         // Admin cannot delete category while articles reference it -> 409
         mockMvc.perform(delete("/api/v1/categories/" + category.id())

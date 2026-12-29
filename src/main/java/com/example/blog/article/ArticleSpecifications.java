@@ -42,10 +42,17 @@ public final class ArticleSpecifications {
     }
 
     public static Specification<Article> matchesSearch(String search) {
-        String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
+        String pattern = "%" + escapeLikePattern(search.trim().toLowerCase(Locale.ROOT)) + "%";
         return (root, query, cb) -> cb.or(
-                cb.like(cb.lower(root.get("title")), pattern),
-                cb.like(cb.lower(root.get("content")), pattern)
+                cb.like(cb.lower(root.get("title")), pattern, '\\'),
+                cb.like(cb.lower(root.get("content")), pattern, '\\')
         );
+    }
+
+    static String escapeLikePattern(String input) {
+        return input
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
     }
 }

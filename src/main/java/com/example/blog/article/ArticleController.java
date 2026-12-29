@@ -4,6 +4,7 @@ import com.example.blog.article.dto.ArticleResponse;
 import com.example.blog.article.dto.ArticleSummaryResponse;
 import com.example.blog.article.dto.CreateArticleRequest;
 import com.example.blog.article.dto.UpdateArticleRequest;
+import com.example.blog.identity.security.SecurityUtils;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -61,7 +62,7 @@ public class ArticleController {
             Authentication authentication
     ) {
         UUID currentUserId = jwt != null ? UUID.fromString(jwt.getSubject()) : null;
-        return articleService.getBySlug(slug, currentUserId, isAdmin(authentication));
+        return articleService.getBySlug(slug, currentUserId, SecurityUtils.isAdmin(authentication));
     }
 
     @PostMapping
@@ -80,7 +81,7 @@ public class ArticleController {
             Authentication authentication,
             @Valid @RequestBody UpdateArticleRequest request
     ) {
-        return articleService.update(id, UUID.fromString(jwt.getSubject()), isAdmin(authentication), request);
+        return articleService.update(id, UUID.fromString(jwt.getSubject()), SecurityUtils.isAdmin(authentication), request);
     }
 
     @PostMapping("/{id}/publish")
@@ -89,7 +90,7 @@ public class ArticleController {
             @AuthenticationPrincipal Jwt jwt,
             Authentication authentication
     ) {
-        return articleService.publish(id, UUID.fromString(jwt.getSubject()), isAdmin(authentication));
+        return articleService.publish(id, UUID.fromString(jwt.getSubject()), SecurityUtils.isAdmin(authentication));
     }
 
     @PostMapping("/{id}/archive")
@@ -98,7 +99,7 @@ public class ArticleController {
             @AuthenticationPrincipal Jwt jwt,
             Authentication authentication
     ) {
-        return articleService.archive(id, UUID.fromString(jwt.getSubject()), isAdmin(authentication));
+        return articleService.archive(id, UUID.fromString(jwt.getSubject()), SecurityUtils.isAdmin(authentication));
     }
 
     @DeleteMapping("/{id}")
@@ -108,14 +109,6 @@ public class ArticleController {
             @AuthenticationPrincipal Jwt jwt,
             Authentication authentication
     ) {
-        articleService.delete(id, UUID.fromString(jwt.getSubject()), isAdmin(authentication));
-    }
-
-    private boolean isAdmin(Authentication authentication) {
-        if (authentication == null) {
-            return false;
-        }
-        return authentication.getAuthorities().stream()
-                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+        articleService.delete(id, UUID.fromString(jwt.getSubject()), SecurityUtils.isAdmin(authentication));
     }
 }
